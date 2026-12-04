@@ -56,7 +56,8 @@ To add a year (e.g. 2028):
 
 1. Make sure the Google account behind the OAuth token can open the new file.
 2. Add an entry to `SHIFT_SHEET_IDS` — locally in `.env`, and in the
-   `SHIFT_SHEET_IDS` GitHub secret:
+   deployment's `SHIFT_SHEET_IDS` secret (BTS, and the GitHub secret while the
+   Actions workflow is still in use):
    `{"2026": "<id>", "2027": "<id>", "2028": "<new id>"}`.
 3. Check it: `uv run shifts-slackbot --sheet-only --date 2028-01-05`.
 
@@ -110,8 +111,18 @@ fails with a "No Google token" alert instead of waiting for a browser.
 
 ## Scheduling
 
-Run daily (e.g. 07:00 Chile time) via GitHub Actions or a local cron job:
+The bot runs once a day and exits. It is deployed as a Kubernetes CronJob on the
+Base Test Stand from the image `ghcr.io/lsst-so/so-shifts-slackbot`: see
+[docs/deployment.md](docs/deployment.md). Until that is live, the GitHub Actions
+workflow runs it daily ([docs/github-actions.md](docs/github-actions.md)).
+
+To run the image locally:
 
 ```bash
-uv run shifts-slackbot
+docker build -t shifts-slackbot .
+docker run --rm --env-file .env \
+  -e GSPREAD_TOKEN_JSON="$(cat ~/.config/gspread/authorized_user.json)" \
+  shifts-slackbot --sheet-only
 ```
+
+`.env` must be in Docker's format for this: one line per variable, no quotes.
