@@ -33,12 +33,33 @@ shifts-slackbot [--date YYYY-MM-DD] [--dry-run] [--sheet-only] [-v]
 
 | Variable | Required | Description |
 |---|---|---|
-| `SHIFT_SHEET_ID` | Yes | Google Sheets spreadsheet id (from the URL) |
+| `SHIFT_SHEET_IDS` | Yes | JSON map of year → spreadsheet id, e.g. `{"2026": "<id>", "2027": "<id>"}`. See [Adding a new year](#adding-a-new-year) |
 | `SLACK_BOT_TOKEN` | Yes | Bot token (`xoxb-…`) |
 | `SLACK_STATUS_CHANNEL` | No | Channel to post run summary to (e.g. `#shifts-bot`) |
 | `SLACK_GROUP_SUPSCI` | No | Override the `summit-sup-sci` group handle (e.g. for testing) |
 | `SLACK_GROUP_DAY` | No | Override the `os-day-shift` group handle |
 | `SLACK_GROUP_NIGHT` | No | Override the `os-night-shift` group handle |
+
+`SHIFT_SHEET_ID` (a single spreadsheet id) is deprecated. It is still accepted
+for every year when `SHIFT_SHEET_IDS` is not set.
+
+## Adding a new year
+
+The Unified Summit Shifts Schedule has one spreadsheet per year. Each file also
+shows the previous December and the next January, but those columns are copies
+from the neighbouring year's file, so the bot always reads a date from the file
+for that date's year.
+
+To add a year (e.g. 2028):
+
+1. Make sure the Google account behind the OAuth token can open the new file.
+2. Add an entry to `SHIFT_SHEET_IDS` — locally in `.env`, and in the
+   `SHIFT_SHEET_IDS` GitHub secret:
+   `{"2026": "<id>", "2027": "<id>", "2028": "<new id>"}`.
+3. Check it: `uv run shifts-slackbot --sheet-only --date 2028-01-05`.
+
+No code change is needed. If a date's year has no entry, the bot exits with an
+error naming the missing year.
 
 ## Slack bot scopes
 

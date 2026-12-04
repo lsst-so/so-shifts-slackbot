@@ -34,7 +34,7 @@ Slack group updates:
 ```bash
 cp .env.example .env
 # Required:
-#   SHIFT_SHEET_ID=<spreadsheet id from the URL>
+#   SHIFT_SHEET_IDS={"2026": "<id>", "2027": "<id>"}  (one spreadsheet per year)
 #   SLACK_BOT_TOKEN=xoxb-...
 # Optional:
 #   SLACK_STATUS_CHANNEL=#shifts-bot

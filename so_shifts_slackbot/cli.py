@@ -7,7 +7,8 @@ Reads the Summary tab of the Unified Shift Schedule for the given date
 (default: today) and updates the configured Slack user groups.
 
 Required environment variables:
-    SHIFT_SHEET_ID    — Google Sheets spreadsheet id
+    SHIFT_SHEET_IDS   — JSON map of year → Google Sheets spreadsheet id,
+                        e.g. {"2026": "<id>", "2027": "<id>"}
     SLACK_BOT_TOKEN   — Slack bot token (xoxb-...)
 """
 
@@ -20,7 +21,7 @@ from datetime import date
 
 from dotenv import load_dotenv
 
-from so_shifts_slackbot.config import Settings
+from so_shifts_slackbot.config import Settings, SheetNotConfiguredError
 from so_shifts_slackbot.io.sheets import fetch_summary
 from so_shifts_slackbot.io.slack import make_client, post_result, sync
 
@@ -62,12 +63,18 @@ def main(argv: list[str] | None = None) -> None:
         format="%(levelname)s %(message)s",
     )
 
-    settings = Settings.from_env()
     try:
+        settings = Settings.from_env()
         settings.validate()
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
+
+    if not settings.sheet_ids:
+        logging.getLogger(__name__).warning(
+            "SHIFT_SHEET_ID is deprecated — set SHIFT_SHEET_IDS to a JSON map of "
+            "year → sheet id instead."
+        )
 
     target_date: date | None = None
     if args.date:
@@ -79,7 +86,11 @@ def main(argv: list[str] | None = None) -> None:
 
     effective_date = target_date or date.today()
     print(f"Reading Summary tab for {effective_date} …")
-    assignments = fetch_summary(settings, target_date=target_date)
+    try:
+        assignments = fetch_summary(settings, target_date=target_date)
+    except SheetNotConfiguredError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     if not assignments:
         print("No assignments found for that date.")

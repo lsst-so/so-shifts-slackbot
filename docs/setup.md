@@ -39,7 +39,7 @@ Open `.env` and fill in at minimum:
 
 | Variable | Where to find it |
 |---|---|
-| `SHIFT_SHEET_ID` | The spreadsheet URL: `/spreadsheets/d/<SHEET_ID>/edit` |
+| `SHIFT_SHEET_IDS` | JSON map of year → spreadsheet id, e.g. `{"2026": "<id>", "2027": "<id>"}`. Each id comes from the spreadsheet URL: `/spreadsheets/d/<SHEET_ID>/edit` |
 | `SLACK_BOT_TOKEN` | Slack app settings → **OAuth & Permissions** → Bot User OAuth Token (`xoxb-…`) |
 
 Optional variables are documented in `.env.example`.
@@ -108,7 +108,9 @@ See [github-actions.md](github-actions.md) for the cloud-based setup.
 
 | Symptom | Fix |
 |---|---|
-| `SHIFT_SHEET_ID is required` | `.env` not loaded or variable not set |
+| `SHIFT_SHEET_IDS is required` | `.env` not loaded or variable not set |
+| `No shifts spreadsheet configured for <year>` | Add that year's spreadsheet id to `SHIFT_SHEET_IDS` (see the README, *Adding a new year*) |
+| `SpreadsheetNotFound` / permission error | The Google account behind the OAuth token cannot open that year's file — share it with that account or re-authorize (step 3) |
 | `SLACK_BOT_TOKEN is required` | Same — check `.env` |
 | `Token has been expired or revoked` | Re-run step 3 to re-authorize |
 | `unknown initials 'XY'` warning | Roster in the sheet has a gap; update the OS or SupSci tab |

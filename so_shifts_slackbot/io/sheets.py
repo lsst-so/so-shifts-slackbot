@@ -4,7 +4,9 @@ This is the only module that imports gspread. All parsing functions are pure
 (take plain grids, return plain objects) so they are unit-testable without auth.
 
 Auth: OAuth user credentials via gspread.oauth() — authorize once in a browser,
-token cached at ~/.config/gspread/. Spreadsheet id from Settings.sheet_id.
+token cached at ~/.config/gspread/. The spreadsheet is chosen per year with
+Settings.sheet_id_for(target_date.year) — one Unified Summit Shifts Schedule
+file per year.
 
 Cells are fetched with UNFORMATTED_VALUE so date cells come back as integer
 serials, converted by _to_date() via the Google Sheets origin (1899-12-30).
@@ -190,14 +192,15 @@ def fetch_summary(
 ) -> list[ShiftAssignment]:
     """Read the Summary, OS, and SupSci tabs and return assignments for ``target_date``.
 
-    Logs any roster or data warnings. Raises ``ValueError`` if the spreadsheet
-    id is missing.
+    The spreadsheet is the one configured for ``target_date.year``. Logs any
+    roster or data warnings. Raises ``SheetNotConfiguredError`` (a
+    ``ValueError``) if no spreadsheet is configured for that year.
     """
-    if not settings.sheet_id:
-        raise ValueError("SHIFT_SHEET_ID is required.")
     target_date = target_date or date.today()
+    sheet_id = settings.sheet_id_for(target_date.year)
     client = client or authorize(settings)
-    spreadsheet = client.open_by_key(settings.sheet_id)
+    logger.debug("Using the %d shifts spreadsheet (%s)", target_date.year, sheet_id)
+    spreadsheet = client.open_by_key(sheet_id)
 
     summary_grid = fetch_grid(spreadsheet.worksheet(settings.summary_tab_name))
     os_grid = fetch_grid(spreadsheet.worksheet(settings.os_tab_name))
