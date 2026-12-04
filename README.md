@@ -35,6 +35,7 @@ shifts-slackbot [--date YYYY-MM-DD] [--dry-run] [--sheet-only] [-v]
 |---|---|---|
 | `SHIFT_SHEET_IDS` | Yes | JSON map of year → spreadsheet id, e.g. `{"2026": "<id>", "2027": "<id>"}`. See [Adding a new year](#adding-a-new-year) |
 | `SLACK_BOT_TOKEN` | Yes | Bot token (`xoxb-…`) |
+| `GSPREAD_TOKEN_JSON` | In a container | Contents of the Google `authorized_user.json`. Not needed on a workstation that has the cached token file. See [Google Sheets auth](#google-sheets-auth) |
 | `SLACK_STATUS_CHANNEL` | No | Channel to post run summary and failure alerts to (e.g. `#shifts-bot`) |
 | `SHEET_LOOKAHEAD_DAYS` | No | Days ahead to check that next year's spreadsheet is configured (default `30`, `0` disables) |
 | `SLACK_GROUP_SUPSCI` | No | Override the `summit-sup-sci` group handle (e.g. for testing) |
@@ -97,8 +98,15 @@ The bot token needs: `usergroups:read`, `usergroups:write`, `users:read`, `chat:
 
 ## Google Sheets auth
 
-OAuth token is cached at `~/.config/gspread/authorized_user.json`. If `so-shifts-supsci`
-has already been authorized on the same machine, no re-auth is needed.
+The bot uses a Google OAuth user token. On a workstation it is cached at
+`~/.config/gspread/authorized_user.json` after the one-time browser sign-in. If
+`so-shifts-supsci` has already been authorized on the same machine, no re-auth is
+needed.
+
+In a container there is no browser and no token file: set
+`GSPREAD_TOKEN_JSON` to the contents of `authorized_user.json`. It takes
+precedence over the file. A run with neither, outside an interactive terminal,
+fails with a "No Google token" alert instead of waiting for a browser.
 
 ## Scheduling
 
