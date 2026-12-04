@@ -35,7 +35,8 @@ shifts-slackbot [--date YYYY-MM-DD] [--dry-run] [--sheet-only] [-v]
 |---|---|---|
 | `SHIFT_SHEET_IDS` | Yes | JSON map of year → spreadsheet id, e.g. `{"2026": "<id>", "2027": "<id>"}`. See [Adding a new year](#adding-a-new-year) |
 | `SLACK_BOT_TOKEN` | Yes | Bot token (`xoxb-…`) |
-| `SLACK_STATUS_CHANNEL` | No | Channel to post run summary to (e.g. `#shifts-bot`) |
+| `SLACK_STATUS_CHANNEL` | No | Channel to post run summary and failure alerts to (e.g. `#shifts-bot`) |
+| `SHEET_LOOKAHEAD_DAYS` | No | Days ahead to check that next year's spreadsheet is configured (default `30`, `0` disables) |
 | `SLACK_GROUP_SUPSCI` | No | Override the `summit-sup-sci` group handle (e.g. for testing) |
 | `SLACK_GROUP_DAY` | No | Override the `os-day-shift` group handle |
 | `SLACK_GROUP_NIGHT` | No | Override the `os-night-shift` group handle |
@@ -60,6 +61,23 @@ To add a year (e.g. 2028):
 
 No code change is needed. If a date's year has no entry, the bot exits with an
 error naming the missing year.
+
+## Failure alerts
+
+When `SLACK_STATUS_CHANNEL` is set, a live run posts a `:x:` message to that
+channel, with the reason in a thread, if it cannot read the spreadsheet:
+
+- no spreadsheet configured for the date's year,
+- spreadsheet not found or not shared with the bot's Google account,
+- a tab (`Summary`, `OS`, `SupSci`) is missing or renamed,
+- the Google OAuth token is expired or revoked.
+
+The bot then exits without touching any Slack group. Alerts never include the
+spreadsheet id. `--dry-run` and `--sheet-only` print the error but do not post.
+
+Within `SHEET_LOOKAHEAD_DAYS` (default 30) of the new year, every run also adds
+a warning to the run summary if next year's spreadsheet is not in
+`SHIFT_SHEET_IDS` yet.
 
 ## Slack bot scopes
 

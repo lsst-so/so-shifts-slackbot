@@ -19,6 +19,13 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 import gspread
+from google.auth.exceptions import GoogleAuthError
+from gspread.exceptions import (
+    APIError,
+    GSpreadException,
+    SpreadsheetNotFound,
+    WorksheetNotFound,
+)
 from gspread.utils import ValueRenderOption
 
 from so_shifts_slackbot.config import RosterLayout, Settings, SummaryLayout
@@ -27,6 +34,38 @@ from so_shifts_slackbot.models import ShiftAssignment
 logger = logging.getLogger(__name__)
 
 _SHEETS_ORIGIN = date(1899, 12, 30)
+
+
+class SheetReadError(RuntimeError):
+    """The shifts spreadsheet for a year could not be opened or read."""
+
+
+def describe_read_error(exc: BaseException, year: int) -> str:
+    """Turn a gspread / Google auth exception into a short, actionable message.
+
+    The message names the year but not the spreadsheet id, because it is
+    posted to Slack.
+    """
+    where = f"the {year} shifts spreadsheet"
+    if isinstance(exc, SpreadsheetNotFound):
+        return (
+            f"Could not find {where} — check its id in SHIFT_SHEET_IDS, "
+            f"and that the bot's Google account can open it."
+        )
+    if isinstance(exc, PermissionError):
+        return (
+            f"Permission denied opening {where} — share it with the bot's Google account."
+        )
+    if isinstance(exc, WorksheetNotFound):
+        return f"A tab is missing in {where} ({exc}) — was it renamed?"
+    if isinstance(exc, GoogleAuthError):
+        return (
+            f"Google sign-in failed while reading {where} ({exc}) — the OAuth token "
+            f"may be expired or revoked; re-authorize and update GSPREAD_TOKEN_JSON."
+        )
+    if isinstance(exc, APIError):
+        return f"Google Sheets API error reading {where}: {exc}"
+    return f"Could not read {where}: {type(exc).__name__}: {exc}"
 _EMPTY = {"-", ""}
 _ERROR = {"!"}
 
@@ -193,18 +232,23 @@ def fetch_summary(
     """Read the Summary, OS, and SupSci tabs and return assignments for ``target_date``.
 
     The spreadsheet is the one configured for ``target_date.year``. Logs any
-    roster or data warnings. Raises ``SheetNotConfiguredError`` (a
-    ``ValueError``) if no spreadsheet is configured for that year.
+    roster or data warnings.
+
+    Raises ``SheetNotConfiguredError`` (a ``ValueError``) if no spreadsheet is
+    configured for that year, and ``SheetReadError`` if it cannot be opened or
+    read (not found, no permission, missing tab, expired Google token).
     """
     target_date = target_date or date.today()
     sheet_id = settings.sheet_id_for(target_date.year)
-    client = client or authorize(settings)
     logger.debug("Using the %d shifts spreadsheet (%s)", target_date.year, sheet_id)
-    spreadsheet = client.open_by_key(sheet_id)
-
-    summary_grid = fetch_grid(spreadsheet.worksheet(settings.summary_tab_name))
-    os_grid = fetch_grid(spreadsheet.worksheet(settings.os_tab_name))
-    supsci_grid = fetch_grid(spreadsheet.worksheet(settings.supsci_tab_name))
+    try:
+        client = client or authorize(settings)
+        spreadsheet = client.open_by_key(sheet_id)
+        summary_grid = fetch_grid(spreadsheet.worksheet(settings.summary_tab_name))
+        os_grid = fetch_grid(spreadsheet.worksheet(settings.os_tab_name))
+        supsci_grid = fetch_grid(spreadsheet.worksheet(settings.supsci_tab_name))
+    except (GSpreadException, PermissionError, GoogleAuthError) as exc:
+        raise SheetReadError(describe_read_error(exc, target_date.year)) from exc
 
     os_roster = parse_roster(os_grid, settings.os_roster_layout)
     supsci_roster = parse_roster(supsci_grid, settings.supsci_roster_layout)

@@ -225,6 +225,16 @@ def post_result(
             logger.error("Could not post thread detail: %s", exc.response["error"])
 
 
+def post_failure(
+    client: WebClient,
+    channel: str,
+    target_date: date,
+    message: str,
+) -> None:
+    """Post a run that failed before any Slack group was touched."""
+    post_result(client, channel, SyncResult(date=target_date, errors=[message]))
+
+
 def sync(
     settings: Settings,
     assignments: list[ShiftAssignment],
