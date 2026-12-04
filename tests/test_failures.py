@@ -149,3 +149,111 @@ def test_cli_does_not_touch_slack_groups_after_a_failed_read(run_env, monkeypatc
     with pytest.raises(SystemExit):
         cli.main(["--date", "2027-01-05"])
     sync.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Date missing from the date row
+# ---------------------------------------------------------------------------
+
+def _serial(d: date) -> str:
+    return str((d - date(1899, 12, 30)).days)
+
+
+def _fake_open(monkeypatch, summary_grid):
+    from so_shifts_slackbot.io import sheets
+    grids = {"Summary": summary_grid, "OS": [], "SupSci": []}
+    monkeypatch.setattr(sheets, "fetch_grid", lambda ws: grids[ws.title])
+    client = MagicMock()
+    client.open_by_key.return_value.worksheet.side_effect = lambda name: MagicMock(title=name)
+    return client
+
+
+def test_fetch_summary_raises_when_date_not_in_sheet(monkeypatch):
+    summary = [[], ["", "", "", _serial(date(2027, 1, 1)), _serial(date(2027, 1, 2))]]
+    client = _fake_open(monkeypatch, summary)
+    with pytest.raises(SheetReadError, match="2027-01-05 is not in the date row"):
+        fetch_summary(_settings(), client=client, target_date=date(2027, 1, 5))
+
+
+def test_fetch_summary_returns_sheet_warnings(monkeypatch):
+    d = date(2027, 1, 5)
+    summary = [[""] * 4 for _ in range(16)]
+    summary[1][3] = _serial(d)
+    summary[15][3] = "ZZ"  # SupSci row with initials not in the roster
+    client = _fake_open(monkeypatch, summary)
+    assignments, warnings = fetch_summary(_settings(), client=client, target_date=d)
+    assert assignments == []
+    assert any("unknown initials 'ZZ'" in w for w in warnings)
+
+
+# ---------------------------------------------------------------------------
+# CLI: sheet warnings, crashes and configuration errors reach Slack
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def summaries(monkeypatch):
+    posted = []
+    monkeypatch.setattr(
+        cli, "post_result",
+        lambda client, channel, result: posted.append((channel, result)),
+    )
+    return posted
+
+
+def test_cli_posts_sheet_warnings_even_with_no_assignments(run_env, summaries, monkeypatch):
+    monkeypatch.setattr(
+        cli, "fetch_summary",
+        lambda settings, *, target_date: ([], ["unknown initials 'ZZ'"]),
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--date", "2027-01-05"])
+    assert exit_info.value.code == 0
+    assert len(summaries) == 1
+    assert summaries[0][1].skipped == ["unknown initials 'ZZ'"]
+
+
+def test_cli_adds_sheet_warnings_to_the_run_summary(run_env, summaries, monkeypatch):
+    from so_shifts_slackbot.models import ShiftAssignment, SyncResult
+    a = ShiftAssignment(date(2027, 1, 5), "Summit Support Scientist", "summit-sup-sci", ("A B",))
+    monkeypatch.setattr(
+        cli, "fetch_summary", lambda settings, *, target_date: ([a], ["'!' in row 8"])
+    )
+    monkeypatch.setattr(
+        cli, "sync",
+        lambda settings, assignments, dry_run: SyncResult(
+            date=date.today(), skipped=["slack warn"]
+        ),
+    )
+    cli.main(["--date", "2027-01-05"])
+    result = summaries[0][1]
+    assert result.skipped == ["'!' in row 8", "slack warn"]
+    assert result.date == date(2027, 1, 5)
+
+
+def test_cli_posts_crash_alert_without_sheet_id(run_env, monkeypatch):
+    def crash(settings, *, target_date):
+        raise ConnectionError("failed to reach https://sheets.googleapis.com/v4/spreadsheets/sheet-2027")
+    monkeypatch.setattr(cli, "fetch_summary", crash)
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--date", "2027-01-05"])
+    assert exit_info.value.code == 1
+    message = run_env[0][2]
+    assert message.startswith("Shift sync crashed: ConnectionError")
+    assert "sheet-2027" not in message and "<sheet id>" in message
+
+
+def test_cli_posts_config_error_alert(run_env, monkeypatch):
+    monkeypatch.setenv("SHIFT_SHEET_IDS", """'{"2026": "sheet-2026"}'""")  # quoted, as in .env
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["--date", "2026-12-04"])
+    assert exit_info.value.code == 1
+    assert run_env[0][2].startswith(
+        "Shift sync configuration error: SHIFT_SHEET_IDS is not valid JSON"
+    )
+
+
+def test_cli_no_config_alert_on_dry_run(run_env, monkeypatch):
+    monkeypatch.setenv("SHIFT_SHEET_IDS", "{oops")
+    with pytest.raises(SystemExit):
+        cli.main(["--date", "2026-12-04", "--dry-run"])
+    assert run_env == []

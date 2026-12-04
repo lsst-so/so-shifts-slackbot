@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
+import traceback
 from datetime import date
 
 from dotenv import load_dotenv
@@ -24,6 +26,7 @@ from dotenv import load_dotenv
 from so_shifts_slackbot.config import Settings, SheetNotConfiguredError
 from so_shifts_slackbot.io.sheets import SheetReadError, fetch_summary
 from so_shifts_slackbot.io.slack import make_client, post_failure, post_result, sync
+from so_shifts_slackbot.models import SyncResult
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -68,6 +71,8 @@ def main(argv: list[str] | None = None) -> None:
         settings.validate()
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        if not args.dry_run and not args.sheet_only:
+            _alert_config_error(f"Shift sync configuration error: {exc}")
         sys.exit(1)
 
     if not settings.sheet_ids:
@@ -92,9 +97,52 @@ def main(argv: list[str] | None = None) -> None:
         else ""
     )
 
+    try:
+        _run(args, settings, effective_date, alert_channel)
+    except Exception as exc:  # last resort: anything we did not plan for
+        traceback.print_exc()
+        message = _scrub(f"Shift sync crashed: {type(exc).__name__}: {exc}", settings)
+        if alert_channel:
+            try:
+                post_failure(make_client(settings), alert_channel, effective_date, message)
+            except Exception:  # Slack itself may be the problem
+                logging.getLogger(__name__).exception("Could not post the crash alert")
+        sys.exit(1)
+
+
+def _alert_config_error(message: str) -> None:
+    """Best-effort alert when the settings themselves are broken.
+
+    Uses SLACK_BOT_TOKEN and SLACK_STATUS_CHANNEL straight from the
+    environment, since Settings could not be built.
+    """
+    token = os.environ.get("SLACK_BOT_TOKEN", "")
+    channel = os.environ.get("SLACK_STATUS_CHANNEL", "")
+    if not token or not channel:
+        return
+    try:
+        post_failure(make_client(Settings(slack_bot_token=token)), channel, date.today(), message)
+    except Exception:
+        logging.getLogger(__name__).exception("Could not post the configuration alert")
+
+
+def _scrub(message: str, settings: Settings) -> str:
+    """Remove spreadsheet ids from a message before it is posted to Slack."""
+    for sheet_id in [*settings.sheet_ids.values(), settings.sheet_id]:
+        if sheet_id:
+            message = message.replace(sheet_id, "<sheet id>")
+    return message
+
+
+def _run(
+    args: argparse.Namespace,
+    settings: Settings,
+    effective_date: date,
+    alert_channel: str,
+) -> None:
     print(f"Reading Summary tab for {effective_date} …")
     try:
-        assignments = fetch_summary(settings, target_date=effective_date)
+        assignments, sheet_warnings = fetch_summary(settings, target_date=effective_date)
     except (SheetNotConfiguredError, SheetReadError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         if alert_channel:
@@ -102,18 +150,24 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(1)
 
     # Early warning: next year's spreadsheet is due soon but not configured.
-    upcoming_warnings: list[str] = []
+    warnings = list(sheet_warnings)
     missing_year = settings.missing_upcoming_year(effective_date)
     if missing_year is not None:
-        upcoming_warnings.append(
+        warnings.append(
             f"No shifts spreadsheet configured for {missing_year} yet — "
             f"add it to SHIFT_SHEET_IDS before Jan 1."
         )
-    for w in upcoming_warnings:
+    for w in warnings:
         print(f"warning: {w}")
 
     if not assignments:
         print("No assignments found for that date.")
+        # Still report sheet problems (e.g. every assignee had unknown initials).
+        if warnings and alert_channel:
+            post_result(
+                make_client(settings), alert_channel,
+                SyncResult(date=effective_date, skipped=warnings),
+            )
         sys.exit(0)
 
     print("\nAssignments read from sheet:")
@@ -125,7 +179,9 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     result = sync(settings, assignments, dry_run=args.dry_run)
-    result.skipped.extend(upcoming_warnings)
+    result.date = effective_date
+    sync_warnings = list(result.skipped)
+    result.skipped = warnings + sync_warnings
 
     print("\nSlack group updates:")
     if result.updates:
@@ -136,14 +192,13 @@ def main(argv: list[str] | None = None) -> None:
     else:
         print("  (none)")
 
-    for w in result.skipped:
-        if w not in upcoming_warnings:
-            print(f"warning: {w}")
+    for w in sync_warnings:
+        print(f"warning: {w}")
     for e in result.errors:
         print(f"error: {e}", file=sys.stderr)
 
-    if settings.slack_status_channel and not args.dry_run:
-        post_result(make_client(settings), settings.slack_status_channel, result)
+    if alert_channel:
+        post_result(make_client(settings), alert_channel, result)
 
     if result.errors:
         sys.exit(1)

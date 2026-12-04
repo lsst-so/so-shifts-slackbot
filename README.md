@@ -70,10 +70,19 @@ channel, with the reason in a thread, if it cannot read the spreadsheet:
 - no spreadsheet configured for the date's year,
 - spreadsheet not found or not shared with the bot's Google account,
 - a tab (`Summary`, `OS`, `SupSci`) is missing or renamed,
-- the Google OAuth token is expired or revoked.
+- the Google OAuth token is expired or revoked,
+- the date is not in the `Summary` tab's date row (row 2),
+- the settings are invalid (e.g. `SHIFT_SHEET_IDS` is not valid JSON) —
+  posted as "Shift sync configuration error",
+- anything else unexpected (network errors, a bug) — posted as
+  "Shift sync crashed".
 
 The bot then exits without touching any Slack group. Alerts never include the
 spreadsheet id. `--dry-run` and `--sheet-only` print the error but do not post.
+
+Sheet problems that do not stop the run — initials not found in the `OS` or
+`SupSci` roster, or a `!` cell — are listed as warnings in the run summary's
+thread, including on days with no assignments.
 
 Within `SHEET_LOOKAHEAD_DAYS` (default 30) of the new year, every run also adds
 a warning to the run summary if next year's spreadsheet is not in

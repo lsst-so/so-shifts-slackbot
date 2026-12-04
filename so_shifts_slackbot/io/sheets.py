@@ -228,15 +228,17 @@ def fetch_summary(
     *,
     client: gspread.Client | None = None,
     target_date: date | None = None,
-) -> list[ShiftAssignment]:
-    """Read the Summary, OS, and SupSci tabs and return assignments for ``target_date``.
+) -> tuple[list[ShiftAssignment], list[str]]:
+    """Read the Summary, OS, and SupSci tabs for ``target_date``.
 
-    The spreadsheet is the one configured for ``target_date.year``. Logs any
-    roster or data warnings.
+    Returns ``(assignments, warnings)``. Warnings are non-fatal sheet issues
+    (unknown initials, ``!`` cells) that the caller should surface in Slack.
+    The spreadsheet is the one configured for ``target_date.year``.
 
     Raises ``SheetNotConfiguredError`` (a ``ValueError``) if no spreadsheet is
     configured for that year, and ``SheetReadError`` if it cannot be opened or
-    read (not found, no permission, missing tab, expired Google token).
+    read (not found, no permission, missing tab, expired Google token) or if
+    ``target_date`` is not in the Summary tab's date row.
     """
     target_date = target_date or date.today()
     sheet_id = settings.sheet_id_for(target_date.year)
@@ -250,13 +252,22 @@ def fetch_summary(
     except (GSpreadException, PermissionError, GoogleAuthError) as exc:
         raise SheetReadError(describe_read_error(exc, target_date.year)) from exc
 
+    layout = settings.summary_layout
+    dates_in_sheet = parse_date_row(summary_grid, layout.date_row, layout.date_col_start).values()
+    if target_date not in dates_in_sheet:
+        raise SheetReadError(
+            f"{target_date} is not in the date row (row {layout.date_row + 1}) of the "
+            f"Summary tab in the {target_date.year} shifts spreadsheet — were columns "
+            f"added, removed, or is the date row empty?"
+        )
+
     os_roster = parse_roster(os_grid, settings.os_roster_layout)
     supsci_roster = parse_roster(supsci_grid, settings.supsci_roster_layout)
 
     assignments, warnings = parse_summary_grid(
-        summary_grid, os_roster, supsci_roster, target_date, settings.summary_layout
+        summary_grid, os_roster, supsci_roster, target_date, layout
     )
     for w in warnings:
         logger.warning(w)
 
-    return assignments
+    return assignments, warnings
