@@ -21,7 +21,7 @@ Logs are available in the **Actions** tab of the repository.
 Complete the [local setup](setup.md) first. You need:
 
 - The OAuth token file already created locally (`~/.config/gspread/authorized_user.json`).
-- `SHIFT_SHEET_ID` and `SLACK_BOT_TOKEN` known.
+- `SHIFT_SHEET_IDS` and `SLACK_BOT_TOKEN` known.
 - Push access to the repository (to add secrets and the workflow file).
 
 ---
@@ -49,7 +49,7 @@ Add these secrets:
 
 | Secret name | Value |
 |---|---|
-| `SHIFT_SHEET_ID` | The Google Sheets spreadsheet id |
+| `SHIFT_SHEET_IDS` | JSON map of year → spreadsheet id, e.g. `{"2026": "<id>", "2027": "<id>"}` |
 | `SLACK_BOT_TOKEN` | The Slack bot token (`xoxb-…`) |
 | `GSPREAD_TOKEN_JSON` | The full contents of `authorized_user.json` (from step 1) |
 | `NAME_ALIASES` | JSON map of sheet names → Slack names (see below; omit if not needed) |
@@ -59,6 +59,11 @@ differs from their Slack display/real name. Format: a JSON object where each key
 is the name as it appears in the sheet and each value is the name as it appears
 in Slack. Example: `{"Sheet Full Name": "Slack Display Name"}`.
 Keep this as a **secret** (not a variable) because it contains personal names.
+
+To add a new year's spreadsheet, edit the `SHIFT_SHEET_IDS` secret and add an
+entry — no code change is needed. The old `SHIFT_SHEET_ID` secret is deprecated
+and only used when `SHIFT_SHEET_IDS` is empty; delete it once `SHIFT_SHEET_IDS`
+is in place.
 
 Optional — add as a **variable** (not a secret, value is visible):
 

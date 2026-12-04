@@ -26,7 +26,8 @@ jobs:
 
       - name: Run shifts sync
         env:
-          SHIFT_SHEET_ID: ${{ secrets.SHIFT_SHEET_ID }}
+          SHIFT_SHEET_IDS: ${{ secrets.SHIFT_SHEET_IDS }}
+          SHIFT_SHEET_ID: ${{ secrets.SHIFT_SHEET_ID }}  # deprecated; used only if SHIFT_SHEET_IDS is empty
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_STATUS_CHANNEL: ${{ vars.SLACK_STATUS_CHANNEL }}
           NAME_ALIASES: ${{ secrets.NAME_ALIASES }}

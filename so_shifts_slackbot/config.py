@@ -39,9 +39,45 @@ class RosterLayout:
     row_stride: int = 2      # rows per person (vertically merged pairs)
 
 
+class SheetNotConfiguredError(ValueError):
+    """No spreadsheet id is configured for the requested year."""
+
+
+def parse_sheet_ids(raw: str) -> dict[int, str]:
+    """Parse ``SHIFT_SHEET_IDS`` — a JSON object of ``{"<year>": "<sheet id>"}``.
+
+    Raises ``ValueError`` with a readable message on malformed input.
+    """
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"SHIFT_SHEET_IDS is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError('SHIFT_SHEET_IDS must be a JSON object, e.g. {"2026": "<sheet id>"}.')
+    result: dict[int, str] = {}
+    for key, value in parsed.items():
+        try:
+            year = int(key)
+        except (TypeError, ValueError):
+            raise ValueError(f"SHIFT_SHEET_IDS key {key!r} is not a year.") from None
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"SHIFT_SHEET_IDS[{key!r}] must be a non-empty sheet id string.")
+        result[year] = value.strip()
+    return result
+
+
 @dataclass
 class Settings:
+    # One Unified Summit Shifts Schedule spreadsheet per year: {year: sheet id}.
+    # Each yearly file also shows the previous December and the next January,
+    # but those columns are copies from the neighbouring file, so a date is
+    # always read from the file for its own year (see sheet_id_for).
+    sheet_ids: dict[int, str] = field(default_factory=dict)
+
+    # Deprecated single-spreadsheet setting (SHIFT_SHEET_ID). Used for every
+    # year only when SHIFT_SHEET_IDS is not set.
     sheet_id: str = ""
+
     slack_bot_token: str = ""
 
     summary_tab_name: str = "Summary"
@@ -78,7 +114,10 @@ class Settings:
     @classmethod
     def from_env(cls) -> Settings:
         s = cls()
-        s.sheet_id = os.environ.get("SHIFT_SHEET_ID", "")
+        raw_sheet_ids = os.environ.get("SHIFT_SHEET_IDS", "").strip()
+        if raw_sheet_ids:
+            s.sheet_ids = parse_sheet_ids(raw_sheet_ids)
+        s.sheet_id = os.environ.get("SHIFT_SHEET_ID", "").strip()
         s.slack_bot_token = os.environ.get("SLACK_BOT_TOKEN", "")
         overrides = {
             "summit-sup-sci": os.environ.get("SLACK_GROUP_SUPSCI", ""),
@@ -93,8 +132,28 @@ class Settings:
             s.name_aliases = {k.lower(): v.lower() for k, v in parsed.items()}
         return s
 
+    def sheet_id_for(self, year: int) -> str:
+        """Return the spreadsheet id for ``year``.
+
+        Raises ``SheetNotConfiguredError`` if ``SHIFT_SHEET_IDS`` has no entry
+        for that year (and the deprecated ``SHIFT_SHEET_ID`` is not set).
+        """
+        if self.sheet_ids:
+            try:
+                return self.sheet_ids[year]
+            except KeyError:
+                configured = ", ".join(str(y) for y in sorted(self.sheet_ids))
+                raise SheetNotConfiguredError(
+                    f"No shifts spreadsheet configured for {year} "
+                    f"(SHIFT_SHEET_IDS has: {configured}). "
+                    f'Add an entry like "{year}": "<sheet id>".'
+                ) from None
+        if self.sheet_id:
+            return self.sheet_id
+        raise SheetNotConfiguredError("SHIFT_SHEET_IDS is required.")
+
     def validate(self) -> None:
-        if not self.sheet_id:
-            raise ValueError("SHIFT_SHEET_ID is required.")
+        if not self.sheet_ids and not self.sheet_id:
+            raise ValueError("SHIFT_SHEET_IDS is required.")
         if not self.slack_bot_token:
             raise ValueError("SLACK_BOT_TOKEN is required.")
