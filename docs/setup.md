@@ -110,7 +110,9 @@ See [github-actions.md](github-actions.md) for the cloud-based setup.
 |---|---|
 | `SHIFT_SHEET_IDS is required` | `.env` not loaded or variable not set |
 | `No shifts spreadsheet configured for <year>` | Add that year's spreadsheet id to `SHIFT_SHEET_IDS` (see the README, *Adding a new year*) |
-| `SpreadsheetNotFound` / permission error | The Google account behind the OAuth token cannot open that year's file — share it with that account or re-authorize (step 3) |
+| `Could not find the <year> shifts spreadsheet` / `Permission denied` | The Google account behind the OAuth token cannot open that year's file — check the id, share the file with that account, or re-authorize (step 3) |
+| `A tab is missing in the <year> shifts spreadsheet` | `Summary`, `OS` or `SupSci` was renamed or removed in that year's file |
+| `Google sign-in failed` | OAuth token expired or revoked — re-run step 3 and update the `GSPREAD_TOKEN_JSON` secret |
 | `SLACK_BOT_TOKEN is required` | Same — check `.env` |
 | `Token has been expired or revoked` | Re-run step 3 to re-authorize |
 | `unknown initials 'XY'` warning | Roster in the sheet has a gap; update the OS or SupSci tab |

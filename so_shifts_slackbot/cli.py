@@ -22,8 +22,8 @@ from datetime import date
 from dotenv import load_dotenv
 
 from so_shifts_slackbot.config import Settings, SheetNotConfiguredError
-from so_shifts_slackbot.io.sheets import fetch_summary
-from so_shifts_slackbot.io.slack import make_client, post_result, sync
+from so_shifts_slackbot.io.sheets import SheetReadError, fetch_summary
+from so_shifts_slackbot.io.slack import make_client, post_failure, post_result, sync
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -85,12 +85,32 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(1)
 
     effective_date = target_date or date.today()
+    # Only alert the channel on real runs — not on --dry-run or --sheet-only.
+    alert_channel = (
+        settings.slack_status_channel
+        if settings.slack_status_channel and not args.dry_run and not args.sheet_only
+        else ""
+    )
+
     print(f"Reading Summary tab for {effective_date} …")
     try:
-        assignments = fetch_summary(settings, target_date=target_date)
-    except SheetNotConfiguredError as exc:
+        assignments = fetch_summary(settings, target_date=effective_date)
+    except (SheetNotConfiguredError, SheetReadError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        if alert_channel:
+            post_failure(make_client(settings), alert_channel, effective_date, str(exc))
         sys.exit(1)
+
+    # Early warning: next year's spreadsheet is due soon but not configured.
+    upcoming_warnings: list[str] = []
+    missing_year = settings.missing_upcoming_year(effective_date)
+    if missing_year is not None:
+        upcoming_warnings.append(
+            f"No shifts spreadsheet configured for {missing_year} yet — "
+            f"add it to SHIFT_SHEET_IDS before Jan 1."
+        )
+    for w in upcoming_warnings:
+        print(f"warning: {w}")
 
     if not assignments:
         print("No assignments found for that date.")
@@ -105,6 +125,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     result = sync(settings, assignments, dry_run=args.dry_run)
+    result.skipped.extend(upcoming_warnings)
 
     print("\nSlack group updates:")
     if result.updates:
@@ -116,7 +137,8 @@ def main(argv: list[str] | None = None) -> None:
         print("  (none)")
 
     for w in result.skipped:
-        print(f"warning: {w}")
+        if w not in upcoming_warnings:
+            print(f"warning: {w}")
     for e in result.errors:
         print(f"error: {e}", file=sys.stderr)
 

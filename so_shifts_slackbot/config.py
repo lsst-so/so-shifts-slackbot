@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 
 @dataclass
@@ -78,6 +79,11 @@ class Settings:
     # year only when SHIFT_SHEET_IDS is not set.
     sheet_id: str = ""
 
+    # Warn in the status channel when a date this many days ahead falls in a
+    # year with no spreadsheet configured (e.g. from early December when next
+    # year's file is missing). Set via SHEET_LOOKAHEAD_DAYS; 0 disables it.
+    sheet_lookahead_days: int = 30
+
     slack_bot_token: str = ""
 
     summary_tab_name: str = "Summary"
@@ -118,6 +124,14 @@ class Settings:
         if raw_sheet_ids:
             s.sheet_ids = parse_sheet_ids(raw_sheet_ids)
         s.sheet_id = os.environ.get("SHIFT_SHEET_ID", "").strip()
+        raw_lookahead = os.environ.get("SHEET_LOOKAHEAD_DAYS", "").strip()
+        if raw_lookahead:
+            try:
+                s.sheet_lookahead_days = int(raw_lookahead)
+            except ValueError:
+                raise ValueError(
+                    f"SHEET_LOOKAHEAD_DAYS must be a whole number of days, got {raw_lookahead!r}."
+                ) from None
         s.slack_bot_token = os.environ.get("SLACK_BOT_TOKEN", "")
         overrides = {
             "summit-sup-sci": os.environ.get("SLACK_GROUP_SUPSCI", ""),
@@ -151,6 +165,21 @@ class Settings:
         if self.sheet_id:
             return self.sheet_id
         raise SheetNotConfiguredError("SHIFT_SHEET_IDS is required.")
+
+    def missing_upcoming_year(self, today: date) -> int | None:
+        """Return the next year that is due soon but has no spreadsheet, else None.
+
+        "Due soon" means ``today + sheet_lookahead_days`` falls in that year.
+        Only applies to ``SHIFT_SHEET_IDS``; the deprecated single
+        ``SHIFT_SHEET_ID`` covers every year.
+        """
+        if not self.sheet_ids or self.sheet_lookahead_days <= 0:
+            return None
+        ahead = today + timedelta(days=self.sheet_lookahead_days)
+        for year in range(today.year + 1, ahead.year + 1):
+            if year not in self.sheet_ids:
+                return year
+        return None
 
     def validate(self) -> None:
         if not self.sheet_ids and not self.sheet_id:

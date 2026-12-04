@@ -30,6 +30,7 @@ jobs:
           SHIFT_SHEET_ID: ${{ secrets.SHIFT_SHEET_ID }}  # deprecated; used only if SHIFT_SHEET_IDS is empty
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_STATUS_CHANNEL: ${{ vars.SLACK_STATUS_CHANNEL }}
+          SHEET_LOOKAHEAD_DAYS: ${{ vars.SHEET_LOOKAHEAD_DAYS }}
           NAME_ALIASES: ${{ secrets.NAME_ALIASES }}
           SLACK_GROUP_SUPSCI: ${{ vars.SLACK_GROUP_SUPSCI }}
           SLACK_GROUP_DAY: ${{ vars.SLACK_GROUP_DAY }}
